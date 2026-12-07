@@ -1,0 +1,6 @@
+{
+  "name": "KORA",
+  "description": "منصة KORA الرياضية لمتابعة الدوريات الأوروبية الكبرى والنتائج المباشرة والترتيب والقنوات الناقلة المرخصة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

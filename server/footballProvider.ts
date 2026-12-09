@@ -172,9 +172,9 @@ function getBaghdadIsoDateOffset(daysOffset: number): string {
   return new Date(Date.UTC(year, month - 1, day + daysOffset)).toISOString().slice(0, 10);
 }
 
-function getBaghdadKickoffTime(utcDate: string): string {
+function getBaghdadKickoffTime(utcDate: string): string | null {
   const date = new Date(utcDate);
-  if (Number.isNaN(date.getTime())) return '20:00';
+  if (Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Baghdad',
     hour: '2-digit',
@@ -183,9 +183,9 @@ function getBaghdadKickoffTime(utcDate: string): string {
   }).format(date);
 }
 
-function getBaghdadDate(utcDate: string): string {
+function getBaghdadDate(utcDate: string): string | null {
   const date = new Date(utcDate);
-  if (Number.isNaN(date.getTime())) return utcDate.slice(0, 10);
+  if (Number.isNaN(date.getTime())) return null;
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Baghdad',
     year: 'numeric',
@@ -196,6 +196,14 @@ function getBaghdadDate(utcDate: string): string {
   const month = parts.find((part) => part.type === 'month')?.value ?? '00';
   const day = parts.find((part) => part.type === 'day')?.value ?? '00';
   return `${year}-${month}-${day}`;
+}
+
+function getBaghdadDateTab(dateIso: string): DateTab | null {
+  const today = getBaghdadIsoDateOffset(0);
+  if (dateIso === today) return 'today';
+  if (dateIso === getBaghdadIsoDateOffset(-1)) return 'yesterday';
+  if (dateIso === getBaghdadIsoDateOffset(1)) return 'tomorrow';
+  return null;
 }
 
 interface FdTeam {
@@ -267,6 +275,9 @@ function toMatchModel(fdMatch: FdMatch, dateTab: DateTab, index: number): Match 
 
   const status = mapFootballDataStatus(fdMatch.status);
   const kickoffTime = getBaghdadKickoffTime(fdMatch.utcDate);
+  const dateIso = getBaghdadDate(fdMatch.utcDate);
+  // Never invent a kickoff time or fall back to the UTC calendar date.
+  if (!kickoffTime || !dateIso) return null;
 
   const htHome = fdMatch.score?.halfTime?.home;
   const htAway = fdMatch.score?.halfTime?.away;
@@ -312,7 +323,7 @@ function toMatchModel(fdMatch: FdMatch, dateTab: DateTab, index: number): Match 
     id: `fd-${fdMatch.id}`,
     leagueId,
     dateTab,
-    dateIso: getBaghdadDate(fdMatch.utcDate),
+    dateIso,
     kickoffTime,
     status,
     minute: typeof fdMatch.minute === 'number' ? fdMatch.minute : undefined,
@@ -352,14 +363,17 @@ export async function fetchLiveMatchesFromProvider(
 ) {
   if (!auth) return null;
 
+  // football-data.org filters fixtures by UTC date, while KORA displays Baghdad dates.
+  // Baghdad is UTC+3, so each Baghdad calendar day overlaps two UTC dates.
+  // Fetch the adjacent UTC date too, then filter strictly using the Baghdad date.
   const dateFrom =
     dateParam === 'yesterday'
-      ? getBaghdadIsoDateOffset(-1)
+      ? getBaghdadIsoDateOffset(-2)
       : dateParam === 'tomorrow'
-        ? getBaghdadIsoDateOffset(1)
+        ? getBaghdadIsoDateOffset(0)
         : dateParam === 'today'
-          ? getBaghdadIsoDateOffset(0)
-          : getBaghdadIsoDateOffset(-1);
+          ? getBaghdadIsoDateOffset(-1)
+          : getBaghdadIsoDateOffset(-2);
 
   const dateTo =
     dateParam === 'yesterday'
@@ -370,16 +384,12 @@ export async function fetchLiveMatchesFromProvider(
           ? getBaghdadIsoDateOffset(0)
           : getBaghdadIsoDateOffset(1);
 
-  // Fetch all permitted competitions for the date range and filter to KORA's 7 European leagues
-  // so free-tier keys without Europa League (EL) do not trigger a 403 error.
+  // Fetch all permitted competitions for the date range and filter to KORA's 7 European leagues.
   const raw = await fetchFootballDataJson<{matches?: FdMatch[]}>(
     `/matches?dateFrom=${dateFrom}&dateTo=${dateTo}`,
     auth,
   );
   if (!raw || !Array.isArray(raw.matches)) return null;
-
-  const todayIso = getBaghdadIsoDateOffset(0);
-  const yesterdayIso = getBaghdadIsoDateOffset(-1);
 
   const teamsMap: Record<string, Team> = {};
   const matches: Match[] = [];
@@ -389,13 +399,11 @@ export async function fetchLiveMatchesFromProvider(
     const leagueId = REVERSE_COMP_MAP[compCode];
     if (!leagueId) return;
 
-    const matchDateIso = fdm.utcDate.slice(0, 10);
-    const inferredTab: DateTab =
-      matchDateIso === yesterdayIso
-        ? 'yesterday'
-        : matchDateIso === todayIso
-          ? 'today'
-          : 'tomorrow';
+    const baghdadDate = getBaghdadDate(fdm.utcDate);
+    if (!baghdadDate) return;
+    const inferredTab = getBaghdadDateTab(baghdadDate);
+    if (!inferredTab) return;
+    if (dateParam !== 'all' && inferredTab !== dateParam) return;
 
     const converted = toMatchModel(fdm, inferredTab, idx);
     if (!converted) return;
@@ -425,7 +433,10 @@ export async function fetchLiveMatchDetailFromProvider(
   const leagueId = REVERSE_COMP_MAP[compCode];
   if (!leagueId) return null;
 
-  const match = toMatchModel(fdm, 'today', 0);
+  const baghdadDate = getBaghdadDate(fdm.utcDate);
+  if (!baghdadDate) return null;
+  const dateTab = getBaghdadDateTab(baghdadDate) ?? 'today';
+  const match = toMatchModel(fdm, dateTab, 0);
   if (!match) return null;
 
   return {

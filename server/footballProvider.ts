@@ -266,7 +266,6 @@ function toMatchModel(fdMatch: FdMatch, dateTab: DateTab, index: number): Match 
   if (!leagueId) return null;
 
   const status = mapFootballDataStatus(fdMatch.status);
-  const dt = new Date(fdMatch.utcDate);
   const kickoffTime = getBaghdadKickoffTime(fdMatch.utcDate);
 
   const htHome = fdMatch.score?.halfTime?.home;

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,30 +40,43 @@ fun MatchesHomeScreen(
     val context = LocalContext.current
     val leaguesMap = DemoFootballRepository.LEAGUES.associateBy { it.id }
 
-    val filteredMatches = state.matches.filter { match ->
-        if (state.selectedLeagueFilter != null && match.leagueId != state.selectedLeagueFilter) return@filter false
-        if (state.selectedStatusFilter != null) {
-            if (state.selectedStatusFilter == MatchStatus.LIVE) {
-                if (match.status != MatchStatus.LIVE && match.status != MatchStatus.HT) return@filter false
-            } else if (match.status != state.selectedStatusFilter) {
-                return@filter false
+    val filteredMatches = remember(
+        state.matches,
+        state.selectedLeagueFilter,
+        state.selectedStatusFilter,
+        state.favoritesOnly,
+        state.favoriteTeamIds,
+        state.searchQuery,
+        state.teams
+    ) {
+        val query = state.searchQuery.trim().lowercase()
+        state.matches.filter { match ->
+            if (state.selectedLeagueFilter != null && match.leagueId != state.selectedLeagueFilter) return@filter false
+            if (state.selectedStatusFilter != null) {
+                if (state.selectedStatusFilter == MatchStatus.LIVE) {
+                    if (match.status != MatchStatus.LIVE && match.status != MatchStatus.HT) return@filter false
+                } else if (match.status != state.selectedStatusFilter) {
+                    return@filter false
+                }
             }
-        }
-        if (state.favoritesOnly) {
-            if (match.homeTeamId !in state.favoriteTeamIds && match.awayTeamId !in state.favoriteTeamIds) {
-                return@filter false
+            if (state.favoritesOnly &&
+                match.homeTeamId !in state.favoriteTeamIds &&
+                match.awayTeamId !in state.favoriteTeamIds
+            ) return@filter false
+
+            if (query.isNotEmpty()) {
+                val home = state.teams[match.homeTeamId]
+                val away = state.teams[match.awayTeamId]
+                val league = leaguesMap[match.leagueId]
+                val haystack = listOfNotNull(
+                    home?.nameAr, home?.nameEn,
+                    away?.nameAr, away?.nameEn,
+                    league?.nameAr, league?.nameEn
+                ).joinToString(" ").lowercase()
+                if (!haystack.contains(query)) return@filter false
             }
+            true
         }
-        val q = state.searchQuery.trim().lowercase()
-        if (q.isNotEmpty()) {
-            val h = state.teams[match.homeTeamId]
-            val a = state.teams[match.awayTeamId]
-            val l = leaguesMap[match.leagueId]
-            val hay = listOfNotNull(h?.nameAr, h?.nameEn, a?.nameAr, a?.nameEn, l?.nameAr, l?.nameEn)
-                .joinToString(" ").lowercase()
-            if (!hay.contains(q)) return@filter false
-        }
-        true
     }
 
     LazyColumn(

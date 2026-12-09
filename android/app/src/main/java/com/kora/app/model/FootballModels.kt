@@ -19,15 +19,16 @@ enum class BroadcastRegion(val code: String) {
 
 enum class LeagueId(
     val id: String,
-    val apiCode: String
+    val apiCode: String,
+    val isContinental: Boolean = false
 ) {
     EPL("epl", "PL"),
     LALIGA("laliga", "PD"),
     SERIEA("seriea", "SA"),
     BUNDESLIGA("bundesliga", "BL1"),
     LIGUE1("ligue1", "FL1"),
-    UCL("ucl", "CL"),
-    UEL("uel", "EL");
+    UCL("ucl", "CL", true),
+    UEL("uel", "EL", true);
 
     companion object {
         fun fromApiCode(code: String?): LeagueId? =

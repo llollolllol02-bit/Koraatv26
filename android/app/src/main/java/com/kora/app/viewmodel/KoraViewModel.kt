@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.launch\nimport kotlinx.coroutines.delay
 
 data class KoraUiState(
     val language: Language = Language.AR,
@@ -65,6 +65,13 @@ class KoraViewModel(application: Application) : AndroidViewModel(application) {
     init {
         refreshMatches()
         refreshStandingsAndScorers()
+        // Keep live scores fresh in the background without requiring a manual refresh.
+        viewModelScope.launch {
+            while (true) {
+                delay(60_000)
+                if (!_uiState.value.isLoading) refreshMatches()
+            }
+        }
     }
 
     fun navigateTo(dest: NavDestination) {

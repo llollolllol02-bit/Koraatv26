@@ -305,18 +305,32 @@ class KoraViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val livePayload = apiClient.fetchMatches(dateTab, apiKey)
-            val liveToday = if (dateTab == DateTab.TODAY) {
-                livePayload
+            // If the configured provider returns no fixtures (for example, the
+            // API key plan does not include these competitions), try the public
+            // ESPN feed before showing an empty match list.
+            val keyedPayload = apiClient.fetchMatches(dateTab, apiKey)
+            val livePayload = if (keyedPayload?.matches.isNullOrEmpty()) {
+                publicApiClient.fetchMatches(dateTab)
+            } else {
+                keyedPayload
+            }
+            val keyedToday = if (dateTab == DateTab.TODAY) {
+                keyedPayload
             } else {
                 apiClient.fetchMatches(DateTab.TODAY, apiKey)
+            }
+            val liveToday = if (keyedToday?.matches.isNullOrEmpty()) {
+                if (dateTab == DateTab.TODAY && livePayload != null) livePayload
+                else publicApiClient.fetchMatches(DateTab.TODAY)
+            } else {
+                keyedToday
             }
 
             if (livePayload != null) {
                 _uiState.update { state ->
                     state.copy(
                         matches = livePayload.matches,
-                        allTodayMatchesForLive = liveToday?.matches ?: livePayload.matches,
+                        allTodayMatchesForLive = liveToday?.matches ?: emptyList(),
                         teams = livePayload.teams,
                         isLiveSource = true,
                         isLoading = false
@@ -325,8 +339,8 @@ class KoraViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _uiState.update { state ->
                     state.copy(
-                        matches = DemoFootballRepository.MATCHES.filter { it.dateTab == dateTab },
-                        allTodayMatchesForLive = DemoFootballRepository.MATCHES.filter { it.dateTab == DateTab.TODAY },
+                        matches = emptyList(),
+                        allTodayMatchesForLive = emptyList(),
                         teams = DemoFootballRepository.TEAMS,
                         isLiveSource = false,
                         isLoading = false

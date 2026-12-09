@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kora.app.data.DemoFootballRepository
 import com.kora.app.data.FootballDataApiClient
+import com.kora.app.data.PublicFootballApiClient
 import com.kora.app.data.KeyVerificationResult
 import com.kora.app.data.SecurePreferencesStore
 import com.kora.app.model.*
@@ -34,8 +35,8 @@ data class KoraUiState(
     val standingsLeague: LeagueId = LeagueId.EPL,
     val statsLeague: LeagueId = LeagueId.EPL,
     val watchRegionFilter: BroadcastRegion? = null, // null = All
-    val matches: List<Match> = DemoFootballRepository.MATCHES.filter { it.dateTab == DateTab.TODAY },
-    val allTodayMatchesForLive: List<Match> = DemoFootballRepository.MATCHES.filter { it.dateTab == DateTab.TODAY },
+    val matches: List<Match> = emptyList(),
+    val allTodayMatchesForLive: List<Match> = emptyList(),
     val teams: Map<String, Team> = DemoFootballRepository.TEAMS,
     val standings: List<StandingRow> = DemoFootballRepository.STANDINGS[LeagueId.EPL].orEmpty(),
     val scorers: List<ScorerRow> = DemoFootballRepository.SCORERS[LeagueId.EPL].orEmpty(),
@@ -47,7 +48,7 @@ data class KoraUiState(
 class KoraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = SecurePreferencesStore(application)
-    private val apiClient = FootballDataApiClient()
+    private val apiClient = FootballDataApiClient()\n    private val publicApiClient = PublicFootballApiClient()
 
     private val _uiState = MutableStateFlow(
         KoraUiState(
@@ -263,14 +264,32 @@ class KoraViewModel(application: Application) : AndroidViewModel(application) {
         val dateTab = _uiState.value.selectedDateTab
 
         if (apiKey == null) {
-            _uiState.update { state ->
-                state.copy(
-                    matches = DemoFootballRepository.MATCHES.filter { it.dateTab == dateTab },
-                    allTodayMatchesForLive = DemoFootballRepository.MATCHES.filter { it.dateTab == DateTab.TODAY },
-                    teams = DemoFootballRepository.TEAMS,
-                    isLiveSource = false,
-                    isLoading = false
-                )
+            viewModelScope.launch {
+                _uiState.update { it.copy(isLoading = true) }
+                val publicPayload = publicApiClient.fetchMatches(dateTab)
+                val publicToday = if (dateTab == DateTab.TODAY) publicPayload else publicApiClient.fetchMatches(DateTab.TODAY)
+                if (publicPayload != null) {
+                    _uiState.update { state ->
+                        state.copy(
+                            matches = publicPayload.matches,
+                            allTodayMatchesForLive = publicToday?.matches ?: publicPayload.matches,
+                            teams = publicPayload.teams,
+                            isLiveSource = true,
+                            isLoading = false
+                        )
+                    }
+                } else {
+                    // Never present old sample fixtures as today's real matches.
+                    _uiState.update { state ->
+                        state.copy(
+                            matches = emptyList(),
+                            allTodayMatchesForLive = emptyList(),
+                            teams = DemoFootballRepository.TEAMS,
+                            isLiveSource = false,
+                            isLoading = false
+                        )
+                    }
+                }
             }
             return
         }

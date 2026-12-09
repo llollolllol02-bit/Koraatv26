@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter
 class PublicFootballApiClient {
     companion object {
         private const val BASE_URL = "https://site.api.espn.com/apis/site/v2/sports/soccer"
-        private const val TIMEOUT_MS = 5000
+        private const val TIMEOUT_MS = 12000
         private val ZONE = ZoneId.of("Asia/Baghdad")
         private val FEEDS = mapOf(
             LeagueId.EPL to "eng.1",
@@ -36,7 +36,8 @@ class PublicFootballApiClient {
 
     suspend fun fetchMatches(dateTab: DateTab): LiveMatchesPayload? = withContext(Dispatchers.IO) {
         val targetDate = LocalDate.now(ZONE).plusDays(dateTab.dayOffset.toLong())
-        val dateParam = targetDate.format(DateTimeFormatter.BASIC_ISO_DATE)
+        // Query a UTC-safe window, then filter to the requested Baghdad calendar day.
+        val dateParam = "${targetDate.minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE)}-${targetDate.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE)}"
         val results = coroutineScope {
             FEEDS.entries.map { (league, slug) ->
                 async(Dispatchers.IO) { league to fetchLeague(slug, league, targetDate, dateParam) }
@@ -111,17 +112,19 @@ class PublicFootballApiClient {
                 }
                 val homeTeam = home ?: continue
                 val awayTeam = away ?: continue
-                val statusObj = competition.optJSONObject("status")?.optJSONObject("type")
+                // ESPN status may be attached to the event or its competition.
+                val statusContainer = event.optJSONObject("status") ?: competition.optJSONObject("status")
+                val statusObj = statusContainer?.optJSONObject("type")
                 val state = statusObj?.optString("state").orEmpty()
                 val detail = statusObj?.optString("detail").orEmpty()
                 val status = when {
                     state == "post" -> MatchStatus.FINISHED
-                    state == "in" && (detail.contains("half", true) || competition.optJSONObject("status")?.optInt("period") == 2 &&
-                        competition.optJSONObject("status")?.optString("displayClock") == "0:00") -> MatchStatus.HT
+                    state == "in" && (detail.contains("half", true) || statusContainer?.optInt("period") == 2 &&
+                        statusContainer?.optString("displayClock") == "0:00") -> MatchStatus.HT
                     state == "in" -> MatchStatus.LIVE
                     else -> MatchStatus.UPCOMING
                 }
-                val statusData = competition.optJSONObject("status")
+                val statusData = statusContainer
                 val clock = statusData?.optString("displayClock").orEmpty()
                 val minute = if (status == MatchStatus.LIVE || status == MatchStatus.HT) {
                     Regex("^(\\d+)").find(clock)?.groupValues?.getOrNull(1)?.toIntOrNull()

@@ -158,10 +158,44 @@ function mapFootballDataStatus(status: string): MatchStatus {
   }
 }
 
-function getIsoDateOffset(daysOffset: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + daysOffset);
-  return d.toISOString().slice(0, 10);
+function getBaghdadIsoDateOffset(daysOffset: number): string {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Baghdad',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const year = Number(parts.find((part) => part.type === 'year')?.value);
+  const month = Number(parts.find((part) => part.type === 'month')?.value);
+  const day = Number(parts.find((part) => part.type === 'day')?.value);
+  return new Date(Date.UTC(year, month - 1, day + daysOffset)).toISOString().slice(0, 10);
+}
+
+function getBaghdadKickoffTime(utcDate: string): string {
+  const date = new Date(utcDate);
+  if (Number.isNaN(date.getTime())) return '20:00';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Baghdad',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date);
+}
+
+function getBaghdadDate(utcDate: string): string {
+  const date = new Date(utcDate);
+  if (Number.isNaN(date.getTime())) return utcDate.slice(0, 10);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Baghdad',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value ?? '0000';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '00';
+  const day = parts.find((part) => part.type === 'day')?.value ?? '00';
+  return `${year}-${month}-${day}`;
 }
 
 interface FdTeam {
@@ -233,9 +267,7 @@ function toMatchModel(fdMatch: FdMatch, dateTab: DateTab, index: number): Match 
 
   const status = mapFootballDataStatus(fdMatch.status);
   const dt = new Date(fdMatch.utcDate);
-  const kickoffTime = Number.isNaN(dt.getTime())
-    ? '20:00'
-    : dt.toISOString().slice(11, 16);
+  const kickoffTime = getBaghdadKickoffTime(fdMatch.utcDate);
 
   const htHome = fdMatch.score?.halfTime?.home;
   const htAway = fdMatch.score?.halfTime?.away;
@@ -281,7 +313,7 @@ function toMatchModel(fdMatch: FdMatch, dateTab: DateTab, index: number): Match 
     id: `fd-${fdMatch.id}`,
     leagueId,
     dateTab,
-    dateIso: fdMatch.utcDate.slice(0, 10),
+    dateIso: getBaghdadDate(fdMatch.utcDate),
     kickoffTime,
     status,
     minute: typeof fdMatch.minute === 'number' ? fdMatch.minute : undefined,
@@ -323,21 +355,21 @@ export async function fetchLiveMatchesFromProvider(
 
   const dateFrom =
     dateParam === 'yesterday'
-      ? getIsoDateOffset(-1)
+      ? getBaghdadIsoDateOffset(-1)
       : dateParam === 'tomorrow'
-        ? getIsoDateOffset(1)
+        ? getBaghdadIsoDateOffset(1)
         : dateParam === 'today'
-          ? getIsoDateOffset(0)
-          : getIsoDateOffset(-1);
+          ? getBaghdadIsoDateOffset(0)
+          : getBaghdadIsoDateOffset(-1);
 
   const dateTo =
     dateParam === 'yesterday'
-      ? getIsoDateOffset(-1)
+      ? getBaghdadIsoDateOffset(-1)
       : dateParam === 'tomorrow'
-        ? getIsoDateOffset(1)
+        ? getBaghdadIsoDateOffset(1)
         : dateParam === 'today'
-          ? getIsoDateOffset(0)
-          : getIsoDateOffset(1);
+          ? getBaghdadIsoDateOffset(0)
+          : getBaghdadIsoDateOffset(1);
 
   // Fetch all permitted competitions for the date range and filter to KORA's 7 European leagues
   // so free-tier keys without Europa League (EL) do not trigger a 403 error.
@@ -347,8 +379,8 @@ export async function fetchLiveMatchesFromProvider(
   );
   if (!raw || !Array.isArray(raw.matches)) return null;
 
-  const todayIso = getIsoDateOffset(0);
-  const yesterdayIso = getIsoDateOffset(-1);
+  const todayIso = getBaghdadIsoDateOffset(0);
+  const yesterdayIso = getBaghdadIsoDateOffset(-1);
 
   const teamsMap: Record<string, Team> = {};
   const matches: Match[] = [];

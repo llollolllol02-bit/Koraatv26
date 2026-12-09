@@ -36,9 +36,11 @@ export function MatchdayHomeView({mode}: {mode: 'home' | 'live'}) {
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
-  const loadMatches = () => {
-    setLoading(true);
-    setError(false);
+  const loadMatches = (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(false);
+    }
 
     const params = new URLSearchParams();
     if (mode === 'live') {
@@ -63,13 +65,17 @@ export function MatchdayHomeView({mode}: {mode: 'home' | 'live'}) {
         setLoading(false);
       })
       .catch(() => {
-        setError(true);
-        setLoading(false);
+        if (!silent) {
+          setError(true);
+          setLoading(false);
+        }
       });
   };
 
   useEffect(() => {
     loadMatches();
+    const refreshId = window.setInterval(() => loadMatches(true), 60_000);
+    return () => window.clearInterval(refreshId);
   }, [mode, dateTab, selectedLeague, searchQuery]);
 
   const matches = payload?.matches ?? [];

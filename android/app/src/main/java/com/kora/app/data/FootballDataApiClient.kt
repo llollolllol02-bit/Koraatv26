@@ -9,7 +9,9 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -73,10 +75,19 @@ class FootballDataApiClient {
     }
 
     suspend fun fetchMatches(dateTab: DateTab, apiKey: String): LiveMatchesPayload? = withContext(Dispatchers.IO) {
-        val targetDate = LocalDate.now(ZoneOffset.UTC).plusDays(dateTab.dayOffset.toLong())
-        val dateStr = targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        // KORA displays dates and kickoff times in Iraq time (Asia/Baghdad), not UTC.
+        // A Baghdad calendar day overlaps two UTC dates, so query the full UTC range
+        // covering that local day and then filter each fixture by its Baghdad date.
+        val baghdadZone = ZoneId.of("Asia/Baghdad")
+        val targetDate = LocalDate.now(baghdadZone).plusDays(dateTab.dayOffset.toLong())
+        val utcFrom = targetDate.atStartOfDay(baghdadZone)
+            .withZoneSameInstant(ZoneOffset.UTC).toLocalDate()
+        val utcTo = targetDate.plusDays(1).atStartOfDay(baghdadZone)
+            .minusNanos(1).withZoneSameInstant(ZoneOffset.UTC).toLocalDate()
+        val fromStr = utcFrom.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val toStr = utcTo.format(DateTimeFormatter.ISO_LOCAL_DATE)
         val compCodes = LeagueId.entries.joinToString(",") { it.apiCode }
-        val json = getJson("$BASE_URL/matches?competitions=$compCodes&dateFrom=$dateStr&dateTo=$dateStr", apiKey)
+        val json = getJson("$BASE_URL/matches?competitions=$compCodes&dateFrom=$fromStr&dateTo=$toStr", apiKey)
             ?: return@withContext null
 
         val arr = json.optJSONArray("matches") ?: JSONArray()
@@ -97,7 +108,11 @@ class FootballDataApiClient {
 
             val status = mapStatus(obj.optString("status"))
             val utcDate = obj.optString("utcDate")
-            val kickoff = if (utcDate.length >= 16) utcDate.substring(11, 16) else "20:00"
+            val localKickoff = runCatching { Instant.parse(utcDate).atZone(baghdadZone) }.getOrNull()
+                ?: continue
+            // Do not leak fixtures from the adjacent UTC date into the selected Iraq date.
+            if (localKickoff.toLocalDate() != targetDate) continue
+            val kickoff = localKickoff.format(DateTimeFormatter.ofPattern("HH:mm"))
             val scoreObj = obj.optJSONObject("score")
             val fullTime = scoreObj?.optJSONObject("fullTime")
             val halfTime = scoreObj?.optJSONObject("halfTime")
@@ -120,7 +135,7 @@ class FootballDataApiClient {
                     homeTeamId = homeTeam.id,
                     awayTeamId = awayTeam.id,
                     dateTab = dateTab,
-                    dateIso = dateStr,
+                    dateIso = targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE),
                     kickoffTime = kickoff,
                     status = status,
                     minute = minute,

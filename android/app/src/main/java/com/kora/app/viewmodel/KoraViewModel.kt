@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch\nimport kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 data class KoraUiState(
     val language: Language = Language.AR,
@@ -48,7 +49,8 @@ data class KoraUiState(
 class KoraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = SecurePreferencesStore(application)
-    private val apiClient = FootballDataApiClient()\n    private val publicApiClient = PublicFootballApiClient()
+    private val apiClient = FootballDataApiClient()
+    private val publicApiClient = PublicFootballApiClient()
 
     private val _uiState = MutableStateFlow(
         KoraUiState(
